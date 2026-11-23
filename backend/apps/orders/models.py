@@ -10,6 +10,10 @@ class Order(models.Model):
         COMPLETED = 'COMPLETED', 'Completed'
         CANCELLED = 'CANCELLED', 'Cancelled'
 
+    class PaymentMethod(models.TextChoices):
+        PAY_AT_PICKUP = 'PAY_AT_PICKUP', 'Pay at pickup'
+        ONLINE = 'ONLINE', 'Pay online'
+
     user = models.ForeignKey(
         settings.AUTH_USER_MODEL,
         on_delete=models.CASCADE,
@@ -21,6 +25,11 @@ class Order(models.Model):
         default=Status.PENDING,
     )
     total_price = models.DecimalField(max_digits=10, decimal_places=2)
+    payment_method = models.CharField(
+        max_length=20,
+        choices=PaymentMethod.choices,
+        default=PaymentMethod.PAY_AT_PICKUP,
+    )
     notes = models.TextField(blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
