@@ -21,6 +21,7 @@ class Payment(models.Model):
         OVERPAID = 'OVERPAID', 'More than the order total was received'
         LATE_PAYMENT = 'LATE_PAYMENT', 'Paid after the order was cancelled/expired/rejected'
         DUPLICATE_PAYMENT = 'DUPLICATE_PAYMENT', 'Order was already paid by another payment'
+        REVERSED = 'REVERSED', 'Payment was reversed by the gateway'
 
     class RefundStatus(models.TextChoices):
         NONE = 'NONE', 'No refund needed'
