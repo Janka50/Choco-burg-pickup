@@ -7,6 +7,7 @@ import {
   transactionService, EMPTY_FILTERS,
   Transaction, TxFilters, TxSummary,
 } from '../services/transactions';
+import PaymentAttention from '../components/PaymentAttention';
 
 const PAGE_SIZE = 20;
 
@@ -32,10 +33,12 @@ const STATUS_STYLE: Record<string, { bg: string; fg: string }> = {
 
 const PAYMENT_STATUS_LABEL: Record<string, string> = {
   PAID: 'Paid', UNPAID: 'Unpaid', NOT_REQUIRED: 'No payment', VOIDED: 'Voided',
+  PAY_AT_PICKUP: 'Pay at pickup', AWAITING_PAYMENT: 'Awaiting payment',
+  REFUND_DUE: 'Refund due', REFUNDED: 'Refunded', PAYMENT_REVERSED: 'Payment reversed',
 };
 
 const METHOD_LABEL: Record<string, string> = {
-  PAY_AT_PICKUP: 'Pay at pickup', CASH: 'Cash', CARD: 'Card', TRANSFER: 'Transfer',
+  PAY_AT_PICKUP: 'Pay at pickup', ONLINE: 'Paid online', CASH: 'Cash', CARD: 'Card', TRANSFER: 'Transfer',
 };
 
 const box: React.CSSProperties = {
@@ -141,7 +144,7 @@ const AdminTransactionsPage: React.FC = () => {
                   <div style={{ fontSize: 20, fontWeight: 700 }}>{naira(summary.revenue)}</div>
                 </div>
                 <div style={box}>
-                  <div style={{ fontSize: 12, color: '#4f6b80' }}>Online orders (completed)</div>
+                  <div style={{ fontSize: 12, color: '#4f6b80' }}>App orders (paid or collected)</div>
                   <div style={{ fontSize: 18, fontWeight: 700, color: '#096bac' }}>{naira(summary.online_orders.total)}</div>
                   <div style={{ fontSize: 12, color: '#4f6b80' }}>{summary.online_orders.count} order(s)</div>
                 </div>
@@ -154,13 +157,18 @@ const AdminTransactionsPage: React.FC = () => {
                   <div style={{ fontSize: 12, color: '#4f6b80' }}>Needs attention</div>
                   <div style={{ fontSize: 13, marginTop: 4 }}>⏳ {summary.pending_orders} pending order(s)</div>
                   <div style={{ fontSize: 13 }}>🚫 {summary.voided_sales} voided sale(s)</div>
+                  {summary.refunds_due && summary.refunds_due.count > 0 && (
+                    <div style={{ fontSize: 13 }}>💸 {summary.refunds_due.count} refund(s) due</div>
+                  )}
                 </div>
               </div>
               <p style={{ fontSize: 11, color: '#7a93a5', margin: '0 0 14px' }}>
-                Revenue counts completed online orders and POS sales that were not voided. Totals follow the filters below.
+                Revenue counts orders paid online or collected at pickup, and POS sales that were not voided. Cancelled, rejected or refunded orders are not counted. Totals follow the filters below.
               </p>
             </>
           )}
+
+          <PaymentAttention onChanged={() => fetchPage(0)} />
 
           {/* Filters */}
           <div style={{ ...box, marginBottom: 14 }}>
@@ -189,6 +197,7 @@ const AdminTransactionsPage: React.FC = () => {
               </select>
               <select value={filters.payment_method} onChange={e => setFilter('payment_method', e.target.value)} style={input}>
                 <option value="">All payment methods</option>
+                <option value="ONLINE">Paid online</option>
                 <option value="PAY_AT_PICKUP">Pay at pickup</option>
                 <option value="CASH">Cash</option>
                 <option value="CARD">Card</option>

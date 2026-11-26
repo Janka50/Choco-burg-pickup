@@ -36,6 +36,9 @@ export interface TxSummary {
   voided_sales: number;
   pending_orders: number;
   rejected_or_cancelled_orders: number;
+  paid_online?: { count: number; total: string };
+  pickup_orders?: { count: number; total: string };
+  refunds_due?: { count: number; total: string };
 }
 
 export interface TxFilters {

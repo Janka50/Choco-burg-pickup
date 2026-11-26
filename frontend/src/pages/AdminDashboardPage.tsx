@@ -18,6 +18,23 @@ const STATUS_BG: Record<string, string> = {
 
 const FILTERS = ['PENDING', 'APPROVED', 'COMPLETED', 'REJECTED'];
 
+const PAYMENT_LABEL: Record<string, string> = {
+  PAY_AT_PICKUP: 'Pay at pickup',
+  AWAITING_PAYMENT: 'Awaiting online payment',
+  PAID: 'Paid',
+  UNPAID: 'Not paid yet',
+  REFUND_DUE: 'Refund due',
+  REFUNDED: 'Refunded',
+  PAYMENT_REVERSED: 'Payment reversed',
+  NOT_REQUIRED: 'No payment due',
+};
+const PAYMENT_COLOR: Record<string, string> = {
+  PAID: '#2D7A3A', AWAITING_PAYMENT: '#E67E22', UNPAID: '#E67E22',
+  REFUND_DUE: '#B9770E', PAYMENT_REVERSED: '#C0392B',
+};
+// An online order cannot be approved until its payment has arrived
+const mustPayFirst = (o: Order) => o.payment_method === 'ONLINE' && o.payment_status !== 'PAID';
+
 const AdminDashboardPage: React.FC = () => {
   const history = useHistory();
   const [orders, setOrders] = useState<Order[]>([]);
@@ -44,7 +61,7 @@ const AdminDashboardPage: React.FC = () => {
     const label = action === 'approve' ? 'Approve' : 'Reject';
     const msg = action === 'approve'
       ? 'Approve this order? Stock will be deducted.'
-      : 'Reject this order?';
+      : 'Reject this order? If it was already paid online, a refund will be due.';
     if (!window.confirm(`${label} Order #${id}?\n\n${msg}`)) return;
     setProcessing(id);
     try {
@@ -145,7 +162,13 @@ const AdminDashboardPage: React.FC = () => {
                 </span>
               </div>
 
-              {/* Items */}
+              {/* Payment */}
+              <div style={{ marginBottom: 8, fontSize: 12, fontWeight: 600, color: PAYMENT_COLOR[order.payment_status ?? ''] ?? '#666' }}>
+                💳 {PAYMENT_LABEL[order.payment_status ?? ''] ?? 'Pay at pickup'}
+                {order.status === 'PENDING' && mustPayFirst(order) ? ' — can be approved once paid' : ''}
+              </div>
+
+              {/* Items */
               <div style={{ borderTop: '1px solid #cfe0ee', borderBottom: '1px solid #cfe0ee', padding: '8px 0', marginBottom: 12 }}>
                 {order.items.map(item => (
                   <div key={item.id} style={{ display: 'flex', justifyContent: 'space-between', fontSize: 13, marginBottom: 4 }}>
@@ -172,8 +195,8 @@ const AdminDashboardPage: React.FC = () => {
                     <>
                       <button
                         onClick={() => handleReview(order.id, 'approve')}
-                        disabled={processing === order.id}
-                        style={{ background: '#2D7A3A', color: 'white', border: 'none', borderRadius: 10, padding: '8px 14px', fontWeight: 600, fontSize: 13, cursor: 'pointer' }}>
+                        disabled={processing === order.id || mustPayFirst(order)}
+                        style={{ opacity: mustPayFirst(order) ? 0.45 : 1, background: '#2D7A3A', color: 'white', border: 'none', borderRadius: 10, padding: '8px 14px', fontWeight: 600, fontSize: 13, cursor: 'pointer' }}>
                         {processing === order.id ? '...' : '✅ Approve'}
                       </button>
                       <button
