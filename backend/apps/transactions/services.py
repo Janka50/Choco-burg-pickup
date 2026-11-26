@@ -6,20 +6,24 @@ payment fields can later be fed by a real Payment model without changing the API
 from datetime import datetime, time, timedelta, timezone
 from decimal import Decimal
 
-from django.db.models import Count, Q, Sum
+from django.db.models import Count, Exists, OuterRef, Q, Sum
 
 from apps.orders.models import Order
+from apps.payments import rules as payment_rules
+from apps.payments import services as payment_services
+from apps.payments.models import Payment
 from apps.pos.models import POSSale
 
 ONLINE_ORDER = 'ONLINE_ORDER'
 POS_SALE = 'POS_SALE'
 PAY_AT_PICKUP = 'PAY_AT_PICKUP'
+ONLINE = 'ONLINE'
 VOIDED = 'VOIDED'
 
 ORDER_STATUSES = set(Order.Status.values)
 VALID_STATUSES = ORDER_STATUSES | {VOIDED}
 POS_METHODS = set(POSSale.PaymentMethod.values)
-VALID_METHODS = POS_METHODS | {PAY_AT_PICKUP}
+VALID_METHODS = POS_METHODS | {PAY_AT_PICKUP, ONLINE}
 
 LOCAL_TZ = timezone(timedelta(hours=1))  # Nigeria (WAT), no daylight saving
 MAX_LIMIT = 200
@@ -36,15 +40,22 @@ def order_reference(order_id):
 # ── Normalising ───────────────────────────────────────────────────────────────
 
 def _order_payment_status(order):
-    if order.status == Order.Status.COMPLETED:
-        return 'PAID'
-    if order.status in (Order.Status.REJECTED, Order.Status.CANCELLED):
-        return 'NOT_REQUIRED'
-    return 'UNPAID'
+    return payment_services.order_payment_status(order)
+
+
+def _order_amount_paid(order):
+    """Money actually received for an order, or None if nothing has been paid."""
+    if order.payment_method == Order.PaymentMethod.ONLINE:
+        received = sum(
+            (p.amount_received for p in order.payments.all()
+             if p.status == payment_rules.PAID and p.issue in payment_rules.APPLIED_ISSUES),
+            Decimal('0'),
+        )
+        return money(received) if received > 0 else None
+    return money(order.total_price) if order.status == Order.Status.COMPLETED else None
 
 
 def serialize_order(order):
-    paid = order.status == Order.Status.COMPLETED
     return {
         'key': f'order-{order.id}',
         'source': 'order',
@@ -52,10 +63,10 @@ def serialize_order(order):
         'type': ONLINE_ORDER,
         'reference': order_reference(order.id),
         'status': order.status,
-        'payment_method': PAY_AT_PICKUP,
+        'payment_method': order.payment_method,
         'payment_status': _order_payment_status(order),
         'total': money(order.total_price),
-        'amount_paid': money(order.total_price) if paid else None,
+        'amount_paid': _order_amount_paid(order),
         'change_given': None,
         'customer': order.user.email,
         'handled_by': None,
@@ -176,7 +187,8 @@ def build_querysets(f, only_user=None):
 
     method = f.get('payment_method')
     if method:
-        if method == PAY_AT_PICKUP:
+        if method in (PAY_AT_PICKUP, ONLINE):
+            orders = orders.filter(payment_method=method)
             sales = sales.none()
         else:
             orders = orders.none()
@@ -221,7 +233,7 @@ def get_page(orders, sales, limit, offset):
     order_map = {
         o.id: o for o in
         orders.model.objects.filter(id__in=order_ids)
-        .select_related('user').prefetch_related('items')
+        .select_related('user').prefetch_related('items', 'payments')
     }
     sale_map = {
         s.id: s for s in
@@ -238,9 +250,25 @@ def get_page(orders, sales, limit, offset):
 
 
 def summary(orders, sales):
-    """Revenue counts COMPLETED online orders and non-voided POS sales."""
-    done = orders.filter(status=Order.Status.COMPLETED).aggregate(
-        total=Sum('total_price'), n=Count('id'))
+    """
+    Revenue is money the shop has actually earned:
+      * pay-at-pickup orders once COMPLETED,
+      * online orders that were paid and are still active (the money is in),
+      * POS sales that were not voided.
+    Cancelled, rejected, refunded or unpaid orders are never counted.
+    """
+    paid_exists = Exists(Payment.objects.filter(
+        order=OuterRef('pk'), status=payment_rules.PAID,
+        issue__in=payment_rules.APPLIED_ISSUES))
+    active = [Order.Status.PENDING, Order.Status.APPROVED, Order.Status.COMPLETED]
+
+    pickup = orders.filter(
+        payment_method=Order.PaymentMethod.PAY_AT_PICKUP, status=Order.Status.COMPLETED,
+    ).aggregate(total=Sum('total_price'), n=Count('id'))
+    online = orders.filter(
+        payment_method=Order.PaymentMethod.ONLINE, status__in=active,
+    ).filter(paid_exists).aggregate(total=Sum('total_price'), n=Count('id'))
+
     ok_sales = sales.filter(is_voided=False)
     pos = ok_sales.aggregate(total=Sum('total_amount'), n=Count('id'))
     by_method = {
@@ -248,14 +276,24 @@ def summary(orders, sales):
         for row in ok_sales.values('payment_method')
         .annotate(total=Sum('total_amount'), n=Count('id')).order_by()
     }
-    revenue = (done['total'] or Decimal('0')) + (pos['total'] or Decimal('0'))
+    refunds = Payment.objects.filter(
+        order__in=orders, refund_status=payment_rules.REFUND_DUE,
+    ).aggregate(total=Sum('refund_amount'), n=Count('id'))
+
+    zero = Decimal('0')
+    pickup_total, online_total = pickup['total'] or zero, online['total'] or zero
+    revenue = pickup_total + online_total + (pos['total'] or zero)
     return {
         'revenue': money(revenue),
-        'online_orders': {'count': done['n'], 'total': money(done['total'])},
+        # every order that counts as revenue (collected at pickup, or paid online)
+        'online_orders': {'count': pickup['n'] + online['n'], 'total': money(pickup_total + online_total)},
+        'paid_online': {'count': online['n'], 'total': money(online_total)},
+        'pickup_orders': {'count': pickup['n'], 'total': money(pickup_total)},
         'pos_sales': {'count': pos['n'], 'total': money(pos['total'])},
         'pos_by_payment_method': by_method,
         'voided_sales': sales.filter(is_voided=True).count(),
         'pending_orders': orders.filter(status=Order.Status.PENDING).count(),
         'rejected_or_cancelled_orders': orders.filter(
             status__in=[Order.Status.REJECTED, Order.Status.CANCELLED]).count(),
+        'refunds_due': {'count': refunds['n'], 'total': money(refunds['total'])},
     }
