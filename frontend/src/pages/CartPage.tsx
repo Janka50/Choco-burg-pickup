@@ -1,10 +1,11 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   IonPage, IonContent, IonHeader, IonToolbar, IonTitle,
   IonButton, IonSpinner,
 } from '@ionic/react';
 import { useCart } from '../context/CartContext';
 import { orderService } from '../services/api';
+import { paymentService } from '../services/payments';
 import { useHistory } from 'react-router-dom';
 
 const CartPage: React.FC = () => {
@@ -13,6 +14,18 @@ const CartPage: React.FC = () => {
   const [notes, setNotes] = useState('');
   const [error, setError] = useState('');
   const history = useHistory();
+  const [method, setMethod] = useState<'ONLINE' | 'PAY_AT_PICKUP'>('PAY_AT_PICKUP');
+  const [onlineEnabled, setOnlineEnabled] = useState(false);
+
+  // Offer online payment only when the server says it is switched on
+  useEffect(() => {
+    paymentService.config()
+      .then(({ data }) => {
+        setOnlineEnabled(!!data.online_payments_enabled);
+        if (data.online_payments_enabled) setMethod('ONLINE');
+      })
+      .catch(() => setOnlineEnabled(false));
+  }, []);
 
   const handleCheckout = async () => {
     if (!window.confirm(`Place order for ₦${totalPrice.toLocaleString()}?`)) return;
@@ -20,8 +33,17 @@ const CartPage: React.FC = () => {
     setError('');
     try {
       const orderItems = items.map(i => ({ product_id: i.product.id, quantity: i.quantity }));
-      await orderService.create(orderItems, notes || undefined);
+      const { data: order } = await orderService.create(orderItems, notes || undefined);
       clearCart();
+      if (method === 'ONLINE' && onlineEnabled) {
+        try {
+          const { data: payment } = await paymentService.initiate(order.id);
+          window.location.href = payment.checkout_url; // leave for the secure payment page
+          return;
+        } catch {
+          // The order is saved; the customer can retry from My Orders.
+        }
+      }
       history.replace('/orders');
     } catch (err: any) {
       setError(err.response?.data?.detail || 'Order failed. Try again.');
@@ -104,6 +126,30 @@ const CartPage: React.FC = () => {
             />
           </div>
 
+          {onlineEnabled && (
+            <div style={{ marginTop: 16 }}>
+              <label style={{ fontSize: 13, fontWeight: 600, color: '#4f6b80', textTransform: 'uppercase', letterSpacing: '0.5px' }}>
+                How would you like to pay?
+              </label>
+              <div style={{ display: 'flex', gap: 10, marginTop: 6 }}>
+                {([
+                  ['ONLINE', '💳 Pay online now', 'Card or bank transfer'],
+                  ['PAY_AT_PICKUP', '🛍️ Pay at pickup', 'Pay when you collect'],
+                ] as const).map(([value, title, hint]) => (
+                  <button key={value} type="button" onClick={() => setMethod(value)}
+                    style={{
+                      flex: 1, textAlign: 'left', cursor: 'pointer', borderRadius: 12, padding: '10px 12px',
+                      background: method === value ? '#e3eef6' : 'white',
+                      border: method === value ? '2px solid #096bac' : '2px solid #cfe0ee',
+                    }}>
+                    <div style={{ fontWeight: 700, fontSize: 14, color: '#096bac' }}>{title}</div>
+                    <div style={{ fontSize: 12, color: '#4f6b80', marginTop: 2 }}>{hint}</div>
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+
           <div style={{ background: 'white', borderRadius: 16, padding: 20, marginTop: 16 }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', fontWeight: 700, fontSize: 18, color: '#043553', borderTop: '2px solid #cfe0ee', paddingTop: 12 }}>
               <span>Total</span>
@@ -115,7 +161,7 @@ const CartPage: React.FC = () => {
             onClick={handleCheckout}
             disabled={loading}
             style={{ width: '100%', background: '#096bac', color: '#ffffff', border: 'none', borderRadius: 12, padding: '14px 24px', fontSize: 15, fontWeight: 600, cursor: 'pointer', marginTop: 16 }}>
-            {loading ? 'Placing Order...' : `Place Order • ₦${totalPrice.toLocaleString()}`}
+            {loading ? 'Placing Order...' : (onlineEnabled && method === 'ONLINE' ? `Pay Now • ₦${totalPrice.toLocaleString()}` : `Place Order • ₦${totalPrice.toLocaleString()}`)}
           </button>
         </div>
       </IonContent>

@@ -4,6 +4,7 @@ import {
   IonSpinner, IonRefresher, IonRefresherContent, IonButton,
 } from '@ionic/react';
 import { orderService } from '../services/api';
+import { paymentService } from '../services/payments';
 import { Order, OrderStatus } from '../types';
 
 const STATUS_COLOR: Record<OrderStatus, string> = {
@@ -30,11 +31,27 @@ const STATUS_ICON: Record<OrderStatus, string> = {
   CANCELLED: '🚫',
 };
 
+const PAYMENT_LABEL: Record<string, string> = {
+  PAY_AT_PICKUP: 'Pay at pickup',
+  AWAITING_PAYMENT: 'Awaiting payment',
+  PAID: 'Paid',
+  UNPAID: 'Not paid yet',
+  REFUND_DUE: 'Refund on the way',
+  REFUNDED: 'Refunded',
+  PAYMENT_REVERSED: 'Payment reversed',
+  NOT_REQUIRED: 'No payment due',
+};
+
+const paymentLabel = (order: Order) =>
+  PAYMENT_LABEL[order.payment_status ?? ''] ?? 'Pay at pickup';
+
 const OrderHistoryPage: React.FC = () => {
   const [orders, setOrders] = useState<Order[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const pollRef = useRef<number | null>(null);
+  const [onlineEnabled, setOnlineEnabled] = useState(false);
+  const [payingId, setPayingId] = useState<number | null>(null);
 
   const fetchOrders = async () => {
     try {
@@ -50,9 +67,24 @@ const OrderHistoryPage: React.FC = () => {
 
   useEffect(() => {
     fetchOrders();
+    paymentService.config()
+      .then(({ data }) => setOnlineEnabled(!!data.online_payments_enabled))
+      .catch(() => setOnlineEnabled(false));
     pollRef.current = window.setInterval(fetchOrders, 20000);
     return () => { if (pollRef.current) clearInterval(pollRef.current); };
   }, []);
+
+  const handlePay = async (order: Order) => {
+    setPayingId(order.id);
+    setError('');
+    try {
+      const { data } = await paymentService.initiate(order.id);
+      window.location.href = data.checkout_url; // leave for the secure payment page
+    } catch (e: any) {
+      setError(e?.response?.data?.detail || 'Could not start the payment. Please try again.');
+      setPayingId(null);
+    }
+  };
 
   const handleRefresh = async (event: CustomEvent) => {
     await fetchOrders();
@@ -115,9 +147,30 @@ const OrderHistoryPage: React.FC = () => {
               </div>
 
               <div style={{ display: 'flex', justifyContent: 'space-between', fontWeight: 700 }}>
-                <span style={{ color: '#4f6b80', fontSize: 13 }}>{order.items.length} item{order.items.length !== 1 ? 's' : ''} · {order.status === 'COMPLETED' ? 'Paid' : order.status === 'REJECTED' || order.status === 'CANCELLED' ? 'No payment due' : 'Pay at pickup'}</span>
+                <span style={{ color: '#4f6b80', fontSize: 13 }}>{order.items.length} item{order.items.length !== 1 ? 's' : ''} · {paymentLabel(order)}</span>
                 <span style={{ color: '#2b86bf', fontSize: 16 }}>₦{parseFloat(order.total_price).toLocaleString()}</span>
               </div>
+
+              {onlineEnabled && order.status === 'PENDING'
+                && ['PAY_AT_PICKUP', 'UNPAID', 'AWAITING_PAYMENT'].includes(order.payment_status ?? '') && (
+                <IonButton expand="block" style={{ marginTop: 10 }}
+                  disabled={payingId === order.id} onClick={() => handlePay(order)}>
+                  {payingId === order.id
+                    ? 'Opening payment…'
+                    : order.payment_status === 'AWAITING_PAYMENT' ? 'Continue payment' : 'Pay online now'}
+                </IonButton>
+              )}
+
+              {order.payment_status === 'REFUND_DUE' && (
+                <div style={{ marginTop: 10, background: '#FEF9E7', color: '#B9770E', borderRadius: 8, padding: '8px 12px', fontSize: 13, fontWeight: 600 }}>
+                  💸 We received your payment, but this order is closed. Your refund is being processed.
+                </div>
+              )}
+              {order.payment_status === 'PAYMENT_REVERSED' && (
+                <div style={{ marginTop: 10, background: '#FDEDEC', color: '#C0392B', borderRadius: 8, padding: '8px 12px', fontSize: 13, fontWeight: 600 }}>
+                  ⚠️ The bank reversed this payment. Please contact us.
+                </div>
+              )}
 
               {order.status === 'APPROVED' && (
                 <div style={{ marginTop: 10, background: '#EAF7EC', color: '#2D7A3A', borderRadius: 8, padding: '8px 12px', fontSize: 13, fontWeight: 600 }}>

@@ -48,6 +48,8 @@ export interface Order {
   user_email: string;
   status: OrderStatus;
   total_price: string;
+  payment_method?: string;
+  payment_status?: string;
   notes: string;
   items: OrderItem[];
   created_at: string;

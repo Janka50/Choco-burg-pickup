@@ -30,6 +30,7 @@ import ProfilePage from "./pages/ProfilePage";
 import AdminDashboardPage from "./pages/AdminDashboardPage";
 import AdminInventoryPage from "./pages/AdminInventoryPage";
 import POSPage from "./pages/POSPage";
+import PaymentReturnPage from "./pages/PaymentReturnPage";
 import AdminTransactionsPage from "./pages/AdminTransactionsPage";
 
 setupIonicReact();
@@ -53,6 +54,7 @@ const CustomerTabs: React.FC = () => (
       <Route path="/shop" component={ShopPage} exact />
       <Route path="/cart" component={CartPage} exact />
       <Route path="/orders" component={OrderHistoryPage} exact />
+      <Route path="/payment/return" component={PaymentReturnPage} exact />
       <Route path="/profile" component={ProfilePage} exact />
       <Redirect exact from="/customer" to="/shop" />
     </IonRouterOutlet>
@@ -114,7 +116,7 @@ const AdminTabs: React.FC = () => (
 );
 
 // ── Protected route guards ────────────────────────────────────────────────────
-const CUSTOMER_PATHS = ["/shop", "/cart", "/orders", "/profile"];
+const CUSTOMER_PATHS = ["/shop", "/cart", "/orders", "/payment/return", "/profile"];
 const ADMIN_PATHS = ["/admin", "/admin/inventory", "/admin/transactions", "/admin/profile", "/pos"];
 
 const ProtectedRoute: React.FC<{
