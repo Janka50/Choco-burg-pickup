@@ -21,14 +21,21 @@ class OrderItemSerializer(serializers.ModelSerializer):
 class OrderSerializer(serializers.ModelSerializer):
     items = OrderItemSerializer(many=True, read_only=True)
     user_email = serializers.CharField(source='user.email', read_only=True)
+    payment_status = serializers.SerializerMethodField()
 
     class Meta:
         model = Order
         fields = (
             'id', 'user', 'user_email', 'status', 'total_price',
+            'payment_method', 'payment_status',
             'notes', 'items', 'created_at', 'updated_at',
         )
-        read_only_fields = ('id', 'user', 'status', 'total_price', 'created_at', 'updated_at')
+        read_only_fields = ('id', 'user', 'status', 'total_price', 'payment_method',
+                            'created_at', 'updated_at')
+
+    def get_payment_status(self, obj):
+        from apps.payments.services import order_payment_status
+        return order_payment_status(obj)
 
 
 class CreateOrderSerializer(serializers.Serializer):

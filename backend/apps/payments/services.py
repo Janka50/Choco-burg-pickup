@@ -5,6 +5,7 @@ rules.py. Nothing here trusts the browser or a webhook's own numbers: amounts
 always come from our database and from a server-to-server verification call.
 """
 import json
+import logging
 import uuid
 from dataclasses import dataclass
 from datetime import timedelta
@@ -20,6 +21,8 @@ from apps.orders.models import Order
 from . import rules
 from .gateway import GatewayError, get_gateway
 from .models import Payment, PaymentEvent
+
+logger = logging.getLogger(__name__)
 
 HANDLED_EVENTS = ('SUCCESSFUL_TRANSACTION', 'FAILED_TRANSACTION')
 
@@ -311,3 +314,44 @@ def mark_refunded(payment_id, note=''):
         payment.save()
         _log(payment, PaymentEvent.Source.SYSTEM, note=f"refund marked done: {note}")
         return payment
+
+
+# ── what the screens need ────────────────────────────────────────────────────
+
+def order_payment_status(order):
+    """
+    One word for the customer and admin screens:
+    PAY_AT_PICKUP, AWAITING_PAYMENT, PAID, UNPAID, REFUND_DUE, REFUNDED,
+    PAYMENT_REVERSED or NOT_REQUIRED.
+    """
+    closed = order.status in rules.ORDER_CLOSED
+    if order.payment_method != Order.PaymentMethod.ONLINE:
+        if order.status == Order.Status.COMPLETED:
+            return 'PAID'
+        return 'NOT_REQUIRED' if closed else 'PAY_AT_PICKUP'
+
+    payments = list(order.payments.all())
+    now = timezone.now()
+    if any(p.refund_status == rules.REFUND_DUE for p in payments):
+        return 'REFUND_DUE'
+    if closed and any(p.refund_status == rules.REFUND_DONE for p in payments):
+        return 'REFUNDED'
+    if any(p.status == rules.PAID and p.issue in rules.APPLIED_ISSUES for p in payments):
+        return 'PAID'
+    if any(p.issue == rules.REVERSED for p in payments):
+        return 'PAYMENT_REVERSED'
+    if any(p.status == rules.INITIATED and p.expires_at > now for p in payments):
+        return 'AWAITING_PAYMENT'
+    return 'NOT_REQUIRED' if closed else 'UNPAID'
+
+
+def run_expiry_safely(limit=10):
+    """
+    There is no background scheduler, so screens that list orders or payments
+    call this first. It must never break the page it is called from.
+    """
+    try:
+        return expire_due_payments(limit=limit)
+    except Exception:
+        logger.exception("Expiring due payments failed")
+        return 0
