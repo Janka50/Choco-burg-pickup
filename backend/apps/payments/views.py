@@ -14,7 +14,7 @@ from apps.orders.models import Order
 from apps.users.permissions import IsAdminUser
 
 from . import rules, services
-from .gateway import GatewayError
+from .gateway import GatewayError, get_gateway
 from .models import Payment
 from .serializers import (
     AdminPaymentDetailSerializer, AdminPaymentSerializer, CustomerPaymentSerializer,
@@ -202,3 +202,31 @@ class AdminPaymentRefundedView(APIView):
             return Response({'detail': str(exc)}, status=400)
         payment = Payment.objects.select_related('order__user').get(pk=payment.pk)
         return Response(AdminPaymentSerializer(payment).data)
+
+
+class AdminGatewayCheckView(APIView):
+    """
+    Admin: can this server log in to the payment gateway with the keys it has?
+    Shows only non-secret facts (never the secret key), so a wrong or mangled
+    setting can be spotted from the Sales screen.
+    """
+    permission_classes = (IsAdminUser,)
+
+    def get(self, request):
+        api_key = settings.MONNIFY_API_KEY or ''
+        secret = settings.MONNIFY_SECRET_KEY or ''
+        info = {
+            'online_payments_enabled': bool(settings.ONLINE_PAYMENTS_ENABLED),
+            'environment': 'sandbox' if 'sandbox' in (settings.MONNIFY_BASE_URL or '') else 'live',
+            'api_key_prefix': api_key[:8],
+            'api_key_length': len(api_key),
+            'secret_key_length': len(secret),
+            'contract_code_set': bool(settings.MONNIFY_CONTRACT_CODE),
+            'redirect_url': settings.PAYMENT_REDIRECT_URL,
+        }
+        try:
+            get_gateway().check_credentials()
+            info.update(ok=True, detail='Logged in to the payment gateway.')
+        except GatewayError as exc:
+            info.update(ok=False, detail=str(exc))
+        return Response(info)

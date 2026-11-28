@@ -14,7 +14,13 @@ class FakeGateway(WebhookMixin):
         self.verify_calls = []
         self.verify_down = False     # simulate the gateway being unreachable
         self.initialize_down = False
+        self.credentials_ok = True   # simulate wrong keys
         self._n = 0
+
+    def check_credentials(self):
+        if not self.credentials_ok:
+            raise GatewayError("Payment gateway login failed.")
+        return True
 
     def initialize(self, *, reference, amount, customer_name, customer_email,
                    description, redirect_url, methods=('CARD', 'ACCOUNT_TRANSFER')):

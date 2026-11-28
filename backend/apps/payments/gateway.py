@@ -128,6 +128,11 @@ class MonnifyGateway(WebhookMixin):
             self._login()
         return self._token
 
+    def check_credentials(self):
+        """Log in to the gateway. Raises GatewayError if the keys are not accepted."""
+        self._login()
+        return True
+
     def _call(self, method, path, body=None):
         for attempt in (1, 2):
             status, data = self._http(

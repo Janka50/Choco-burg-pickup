@@ -375,3 +375,43 @@ class OrderGuardApiTests(ApiBase):
         self.expire_checkout(p)
         self.assertEqual(self.get('/api/orders/admin/', self.admin).status_code, 200)
         self.assertEqual(self.fresh(self.order).status, 'CANCELLED')
+
+
+class GatewayCheckApiTests(ApiBase):
+    URL = '/api/payments/admin/gateway-check/'
+
+    def test_admin_only(self):
+        self.assertEqual(self.get(self.URL).status_code, 401)
+        self.assertEqual(self.get(self.URL, self.customer).status_code, 403)
+
+    @override_settings(MONNIFY_BASE_URL='https://sandbox.monnify.com',
+                       MONNIFY_API_KEY='MK_TEST_ABCDEFGHIJ', MONNIFY_SECRET_KEY='S' * 32,
+                       MONNIFY_CONTRACT_CODE='1234567890')
+    def test_reports_safe_facts_and_never_the_secret(self):
+        r = self.get(self.URL, self.admin)
+        d = r.json()
+        self.assertEqual(r.status_code, 200)
+        self.assertTrue(d['ok'])
+        self.assertEqual((d['environment'], d['api_key_prefix'], d['api_key_length'],
+                          d['secret_key_length'], d['contract_code_set']),
+                         ('sandbox', 'MK_TEST_', 18, 32, True))
+        body = r.content.decode()
+        self.assertNotIn('S' * 32, body)
+        self.assertNotIn('MK_TEST_ABCDEFGHIJ', body)  # only the 8-character prefix is shown
+
+    def test_wrong_keys_are_reported_not_hidden(self):
+        self.gw.credentials_ok = False
+        d = self.get(self.URL, self.admin).json()
+        self.assertFalse(d['ok'])
+        self.assertIn('login failed', d['detail'].lower())
+
+    @override_settings(MONNIFY_BASE_URL='https://api.monnify.com')
+    def test_live_address_is_labelled_live(self):
+        self.assertEqual(self.get(self.URL, self.admin).json()['environment'], 'live')
+
+    def test_unconfigured_gateway_is_reported(self):
+        gw_module.set_gateway(None)  # the real gateway, with no keys
+        with self.settings(MONNIFY_API_KEY='', MONNIFY_SECRET_KEY='', MONNIFY_CONTRACT_CODE=''):
+            d = self.get(self.URL, self.admin).json()
+        self.assertFalse(d['ok'])
+        self.assertIn('not configured', d['detail'])

@@ -211,10 +211,10 @@ CORS_ALLOW_HEADERS = [
 # ── Online payments (Monnify) ────────────────────────────────────────────────
 # Off by default: while False, the site behaves exactly as it did before payments.
 ONLINE_PAYMENTS_ENABLED = config('ONLINE_PAYMENTS_ENABLED', default=False, cast=bool)
-MONNIFY_BASE_URL = config('MONNIFY_BASE_URL', default='https://sandbox.monnify.com')
-MONNIFY_API_KEY = config('MONNIFY_API_KEY', default='')
-MONNIFY_SECRET_KEY = config('MONNIFY_SECRET_KEY', default='')
-MONNIFY_CONTRACT_CODE = config('MONNIFY_CONTRACT_CODE', default='')
+MONNIFY_BASE_URL = config('MONNIFY_BASE_URL', default='https://sandbox.monnify.com').strip().strip('"\'').rstrip('/')
+MONNIFY_API_KEY = config('MONNIFY_API_KEY', default='').strip().strip('"\'')
+MONNIFY_SECRET_KEY = config('MONNIFY_SECRET_KEY', default='').strip().strip('"\'')
+MONNIFY_CONTRACT_CODE = config('MONNIFY_CONTRACT_CODE', default='').strip().strip('"\'')
 PAYMENT_EXPIRY_MINUTES = config('PAYMENT_EXPIRY_MINUTES', default=30, cast=int)
 # Where Monnify sends the customer back after paying (the frontend page that
 # waits for confirmation). Set this to the live site address in Render.
