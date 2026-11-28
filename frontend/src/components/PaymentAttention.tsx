@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { IonButton, IonSpinner } from '@ionic/react';
-import { AdminPayment, AdminPaymentSummary, paymentService } from '../services/payments';
+import { AdminPayment, AdminPaymentSummary, GatewayCheck, paymentService } from '../services/payments';
 
 const naira = (v: string | number | null | undefined) =>
   '₦' + (parseFloat(String(v ?? 0)) || 0).toLocaleString('en-NG', {
@@ -25,7 +25,7 @@ interface Props {
   onChanged?: () => void;
 }
 
-const PaymentAttention: React.FC<Props> = ({ onChanged }) => {
+const PaymentAttentionPanel: React.FC<Props> = ({ onChanged }) => {
   const [items, setItems] = useState<AdminPayment[]>([]);
   const [summary, setSummary] = useState<AdminPaymentSummary | null>(null);
   const [loading, setLoading] = useState(true);
@@ -155,5 +155,39 @@ const PaymentAttention: React.FC<Props> = ({ onChanged }) => {
     </div>
   );
 };
+
+// One line telling the admin whether the server can log in to the payment gateway
+const GatewayStatus: React.FC = () => {
+  const [info, setInfo] = useState<GatewayCheck | null>(null);
+
+  useEffect(() => {
+    paymentService.adminGatewayCheck()
+      .then(({ data }) => setInfo(data))
+      .catch(() => setInfo(null));
+  }, []);
+
+  if (!info) return null;
+  return (
+    <div style={{ fontSize: 12, marginBottom: 8, fontWeight: 600, color: info.ok ? '#2D7A3A' : '#C0392B' }}>
+      🔌 Payment gateway: {info.ok ? 'connected' : 'NOT connected'} ({info.environment})
+      {!info.ok && (
+        <span style={{ fontWeight: 400 }}>
+          {' '}— {info.detail} The server sees an API key starting "{info.api_key_prefix}" of length {info.api_key_length}
+          {' '}and a secret key of length {info.secret_key_length}. Test keys should be 18 and 32.
+        </span>
+      )}
+      {info.ok && !info.online_payments_enabled && (
+        <span style={{ fontWeight: 400, color: '#4f6b80' }}> · online payment is switched off</span>
+      )}
+    </div>
+  );
+};
+
+const PaymentAttention: React.FC<Props> = (props) => (
+  <>
+    <GatewayStatus />
+    <PaymentAttentionPanel {...props} />
+  </>
+);
 
 export default PaymentAttention;

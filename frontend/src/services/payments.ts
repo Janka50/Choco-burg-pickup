@@ -59,6 +59,18 @@ export interface AdminPaymentSummary {
   reversed: number;
 }
 
+export interface GatewayCheck {
+  ok: boolean;
+  detail: string;
+  environment: 'sandbox' | 'live';
+  online_payments_enabled: boolean;
+  api_key_prefix: string;
+  api_key_length: number;
+  secret_key_length: number;
+  contract_code_set: boolean;
+  redirect_url: string;
+}
+
 export const paymentService = {
   // Customer
   config: () =>
@@ -74,6 +86,8 @@ export const paymentService = {
       count: number; limit: number; offset: number;
       summary: AdminPaymentSummary; results: AdminPayment[];
     }>('/payments/admin/', { params }),
+  adminGatewayCheck: () =>
+    api.get<GatewayCheck>('/payments/admin/gateway-check/'),
   adminRecheck: (id: number) =>
     api.post<{ outcome: string; payment: AdminPayment }>(`/payments/admin/${id}/recheck/`),
   adminMarkRefunded: (id: number, note: string) =>
