@@ -168,7 +168,7 @@ const AdminDashboardPage: React.FC = () => {
                 {order.status === 'PENDING' && mustPayFirst(order) ? ' — can be approved once paid' : ''}
               </div>
 
-              {/* Items */
+              {/* Items */}
               <div style={{ borderTop: '1px solid #cfe0ee', borderBottom: '1px solid #cfe0ee', padding: '8px 0', marginBottom: 12 }}>
                 {order.items.map(item => (
                   <div key={item.id} style={{ display: 'flex', justifyContent: 'space-between', fontSize: 13, marginBottom: 4 }}>
