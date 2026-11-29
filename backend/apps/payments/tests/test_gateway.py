@@ -5,7 +5,7 @@ import unittest
 from decimal import Decimal
 
 from apps.payments.fake_gateway import FakeGateway
-from apps.payments.gateway import GatewayError, MonnifyGateway
+from apps.payments.gateway import GatewayError, MonnifyGateway, default_http
 
 
 class FakeHttp:
@@ -110,6 +110,54 @@ class AuthTests(unittest.TestCase):
                        (500, None)):
             with self.assertRaises(GatewayError):
                 make(FakeHttp(answer)).verify('A')
+
+
+class LoginFailureReportingTests(unittest.TestCase):
+    def test_says_what_the_gateway_answered(self):
+        refused = (401, {'requestSuccessful': False, 'responseMessage': 'Invalid authentication credentials.'})
+        with self.assertRaises(GatewayError) as ctx:
+            make(FakeHttp(refused)).check_credentials()
+        self.assertIn('401', str(ctx.exception))
+        self.assertIn('Invalid authentication credentials', str(ctx.exception))
+
+    def test_reports_a_non_json_refusal_by_status(self):
+        with self.assertRaises(GatewayError) as ctx:
+            make(FakeHttp((403, None))).check_credentials()
+        self.assertIn('403', str(ctx.exception))
+
+    def test_secrets_never_appear_in_the_message(self):
+        with self.assertRaises(GatewayError) as ctx:
+            make(FakeHttp((401, {'requestSuccessful': False, 'responseMessage': 'nope'}))).check_credentials()
+        for secret in ('SECRET', 'MK_TEST_X'):
+            self.assertNotIn(secret, str(ctx.exception))
+
+    def test_good_credentials_pass(self):
+        self.assertTrue(make(FakeHttp(LOGIN_OK)).check_credentials())
+
+
+class RequestIdentityTests(unittest.TestCase):
+    def test_requests_identify_themselves_and_keep_our_headers(self):
+        from unittest import mock
+        seen = {}
+
+        class Resp:
+            status = 200
+            def read(self):
+                return b'{}'
+            def __enter__(self):
+                return self
+            def __exit__(self, *exc):
+                return False
+
+        def fake_urlopen(req, timeout=None):
+            seen['headers'] = {k.lower(): v for k, v in req.header_items()}
+            return Resp()
+
+        with mock.patch('apps.payments.gateway.urlrequest.urlopen', fake_urlopen):
+            default_http('POST', 'https://example.test/x', {'Authorization': 'Basic abc'}, None, 5)
+        self.assertIn('chocoburg', seen['headers']['user-agent'].lower())
+        self.assertEqual(seen['headers']['authorization'], 'Basic abc')
+        self.assertEqual(seen['headers']['accept'], 'application/json')
 
 
 class InitializeTests(unittest.TestCase):

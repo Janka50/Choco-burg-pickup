@@ -57,6 +57,7 @@ def to_money(value, field='amount'):
 def default_http(method, url, headers, body, timeout):
     """Returns (http_status, parsed_json_or_None). Raises GatewayError on network failure."""
     data = json.dumps(body).encode('utf-8') if body is not None else None
+    headers = {'User-Agent': 'Chocoburg-Server/1.0', 'Accept': 'application/json', **headers}
     req = urlrequest.Request(url, data=data, method=method, headers=headers)
     try:
         with urlrequest.urlopen(req, timeout=timeout) as resp:
@@ -117,9 +118,11 @@ class MonnifyGateway(WebhookMixin):
             {'Authorization': f"Basic {basic}", 'Content-Type': 'application/json'},
             None, self._timeout,
         )
-        body = (data or {}).get('responseBody') or {}
-        if status != 200 or not (data or {}).get('requestSuccessful') or not body.get('accessToken'):
-            raise GatewayError("Payment gateway login failed.")
+        payload = data if isinstance(data, dict) else {}
+        body = payload.get('responseBody') or {}
+        if status != 200 or not payload.get('requestSuccessful') or not body.get('accessToken'):
+            reason = str(payload.get('responseMessage') or 'no details from the gateway').rstrip('.')
+            raise GatewayError(f"Payment gateway login failed (HTTP {status}): {reason}.")
         self._token = body['accessToken']
         self._token_expires_at = self._clock() + int(body.get('expiresIn') or 300)
 
